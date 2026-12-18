@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: tibarekb-insurance-risk-demo
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-render.txt
+    startCommand: gunicorn --workers 1 --threads 2 --bind 0.0.0.0:$PORT demo:app
+    healthCheckPath: /health
+    envVars:
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: OMP_NUM_THREADS
+        value: "1"
