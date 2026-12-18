@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An interactive demonstration of insurance loss ratios, claim rates, and claim amount modeling.">
+  <title>Insurance Risk Analytics</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='demo.css') }}">
+</head>
+{% macro amount(value) -%}
+  {%- if value is not none -%}{{ '{:,.0f}'.format(value) }}{%- else -%}—{%- endif -%}
+{%- endmacro %}
+{% macro count(value) -%}
+  {{ '{:,}'.format(value) }}
+{%- endmacro %}
+{% macro rate(value) -%}
+  {%- if value is not none -%}{{ '{:.1f}%'.format(value) }}{%- else -%}—{%- endif -%}
+{%- endmacro %}
+<body>
+  <a class="skip-link" href="#analysis">Skip to the analysis</a>
+  <header class="hero">
+    <div class="wrap">
+      <nav class="top-nav" aria-label="Project navigation">
+        <a class="source-link" href="{{ github_url }}">View on GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+
+      <div class="intro">
+        <h1>Insurance Risk Analytics</h1>
+        <p>Explore how claim frequency and claim size affect an insurance portfolio, then compare two ways to predict claim amounts.</p>
+      </div>
+
+      <aside class="data-note" aria-label="About the data">
+        <strong>Synthetic data demo</strong>
+        <p>Each scenario uses generated policies and claims. Results illustrate the pipeline on sample data.</p>
+      </aside>
+
+      <form class="scenario-form" method="get" action="/">
+        <label for="scenario">Portfolio scenario</label>
+        <div class="scenario-controls">
+          <select id="scenario" name="scenario">
+            {% for key, item in scenarios.items() %}
+              <option value="{{ key }}"{% if key == selected %} selected{% endif %}>{{ item['label'] }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit">Run analysis <span aria-hidden="true">→</span></button>
+        </div>
+        <p>{{ scenario['description'] }}</p>
+      </form>
+    </div>
+  </header>
+
+  <main class="wrap results" id="analysis">
+    <section aria-labelledby="portfolio-heading">
+      <div class="section-header">
+        <h2 id="portfolio-heading">Portfolio overview</h2>
+        <p>Amounts in synthetic units</p>
+      </div>
+      <dl class="kpis">
+        <div class="metric">
+          <dt>Premiums collected</dt>
+          <dd>{{ amount(portfolio['total_premium']) }}</dd>
+        </div>
+        <div class="metric">
+          <dt>Total claims</dt>
+          <dd>{{ amount(portfolio['total_claims']) }}</dd>
+        </div>
+        <div class="metric highlight">
+          <dt>Loss ratio</dt>
+          <dd>{{ rate(portfolio['loss_ratio_pct']) }}</dd>
+          <span>Claims divided by premiums</span>
+        </div>
+        <div class="metric">
+          <dt>Transaction records</dt>
+          <dd>{{ count(portfolio['input_rows']) }}</dd>
+        </div>
+      </dl>
+    </section>
+
+    <div class="analysis-grid">
+      <section class="analysis-panel" aria-labelledby="province-heading">
+        <h2 id="province-heading">Claim rates by province</h2>
+        <p class="panel-intro">Share of policies with at least one positive claim</p>
+        {% if rates['province_rates'] %}
+          <div class="chart-scale" aria-hidden="true"><span>0%</span><span>50%</span><span>100%</span></div>
+          <ul class="rate-chart">
+            {% for row in rates['province_rates'] | sort(attribute='claim_rate', reverse=true) %}
+              <li class="rate-row">
+                <div class="rate-label">
+                  <span>{{ row['province'] }}</span>
+                  <strong>{{ rate(row['claim_rate'] * 100) }}</strong>
+                </div>
+                <span class="rate-track" aria-hidden="true"><span style="width: {{ row['claim_rate'] * 100 }}%"></span></span>
+                <p>{{ count(row['claiming_policies']) }} of {{ count(row['policy_count']) }} policies</p>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="empty">There are no usable province records in this scenario.</p>
+        {% endif %}
+
+        {% set test = rates['test'] %}
+        <details>
+          <summary>Statistical comparison</summary>
+          {% if test['status'] == 'available' %}
+            <p>Pearson chi-square p-value <strong>{{ '{:.3g}'.format(test['p_value']) }}</strong> and Cramér’s V <strong>{{ '{:.2f}'.format(test['cramers_v']) }}</strong>, based on {{ count(rates['policies_analyzed']) }} policies.</p>
+          {% else %}
+            <p>{{ test['reason'] }}</p>
+          {% endif %}
+          <p>{{ rates['interpretation'] }}</p>
+        </details>
+      </section>
+
+      <section class="analysis-panel" aria-labelledby="model-heading">
+        <h2 id="model-heading">Claim amount prediction</h2>
+        <p class="panel-intro">Compare the model with a constant prediction based on the training mean.</p>
+        {% set baseline = model.get('training_mean_baseline') %}
+        {% set fitted = model.get('poisson_gradient_boosting') %}
+        {% if baseline %}
+          <table class="comparison">
+            <caption>Prediction error on held-out months. Lower is better.</caption>
+            <thead>
+              <tr>
+                <th scope="col">Metric</th>
+                <th scope="col">Baseline</th>
+                <th scope="col">Model</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for key, label in [('mae', 'Mean absolute error'), ('rmse', 'Root mean square error'), ('mae_on_positive_claims', 'MAE on positive claims')] %}
+                <tr>
+                  <th scope="row">{{ label }}</th>
+                  <td>{{ amount(baseline[key]) }}</td>
+                  <td>{{ amount(fitted[key] if fitted else none) }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          <dl class="holdout">
+            <div>
+              <dt>Training records</dt>
+              <dd>{{ count(model['train_rows']) }}</dd>
+            </div>
+            <div>
+              <dt>Holdout records</dt>
+              <dd>{{ count(model['holdout_rows']) }}</dd>
+            </div>
+            <div>
+              <dt>Holdout months</dt>
+              <dd>{{ model['holdout_start_month'] }}{% if model['holdout_end_month'] != model['holdout_start_month'] %} to {{ model['holdout_end_month'] }}{% endif %}</dd>
+            </div>
+          </dl>
+        {% endif %}
+        {% if not fitted %}
+          <p class="empty">{{ model.get('reason', 'Model metrics are unavailable for this scenario.') }}</p>
+        {% endif %}
+        <details>
+          <summary>Model and validation</summary>
+          <p>The model uses gradient-boosted decision trees with Poisson loss. The latest 20% of observed months are held out for evaluation.</p>
+          {% if fitted %}
+            <p>The model uses {{ model['features'] | join(', ') }} as inputs.</p>
+          {% endif %}
+        </details>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
