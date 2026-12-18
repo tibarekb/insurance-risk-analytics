@@ -1,5 +1,8 @@
 data/
-.csv
-.db
+reports/
+.venv/
 venv/
 __pycache__/
+.ipynb_checkpoints/
+*.csv
+*.db
